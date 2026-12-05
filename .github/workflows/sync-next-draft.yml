@@ -237,8 +237,12 @@ jobs:
               return 0
             fi
 
-            if gh pr view "$pr" --json comments --jq '.comments[].body' \
-                | grep -qF "$NUDGE_MARKER"; then
+            # Read the comments first: grep -q closing the pipe early can be
+            # killed by SIGPIPE, and under pipefail that becomes the
+            # pipeline's exit status (SC2337).
+            local comments
+            comments=$(gh pr view "$pr" --json comments --jq '.comments[].body')
+            if grep -qF "$NUDGE_MARKER" <<<"$comments"; then
               echo "::notice::PR #$pr has been notified already"
               return 0
             fi

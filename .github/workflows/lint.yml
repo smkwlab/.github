@@ -296,7 +296,9 @@ jobs:
 
           # 逆向き。caller を足して表に書き忘れると、誰も使えないまま残る
           for c in "${callers[@]}"; do
-            if ! printf '%s\n' "$rows" | grep -qxF "$c"; then
+            # grep -q behind a pipe can die of SIGPIPE after its match, which
+            # pipefail then reports as the pipeline's failure (SC2337)
+            if ! grep -qxF "$c" <<<"$rows"; then
               echo "::error::scripts/callers/${c}.yml があるのに、scripts/README.md の caller 表に行が無い。"
               status=1
             fi
@@ -578,7 +580,13 @@ jobs:
             # ここから先はベースネームを取り出す前提。managerFilePatterns には
             # グロブも正規表現も書けるので、その形が来ると当たらないだけの
             # 検査になる。黙って通さず、書いた人に直させる
-            if ! printf '%s' "$path" | grep -qE '^[A-Za-z0-9._/-]+\.yml$'; then
+            # Matched in the shell rather than through a pipe into grep -q,
+            # which pipefail turns into a failure when SIGPIPE kills it after
+            # the match (SC2337). A here-string would not do here: it appends a
+            # newline, so a path carrying one would be matched line by line and
+            # could satisfy this check on a line that is not the whole path.
+            # [[ =~ ]] anchors against the entire string.
+            if [[ ! "$path" =~ ^[A-Za-z0-9._/-]+\.yml$ ]]; then
               echo "::error::managerFilePatterns の ${path} が素のパスでない。この検査はベースネームを取り出す前提なので、グロブや正規表現を使うならここも直すこと"
               exit 1
             fi

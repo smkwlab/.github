@@ -50,7 +50,10 @@ jobs:
           rm -f "$GIT_ERR"
           echo "::debug::Commit message: $COMMIT_MSG"
 
-          if echo "$COMMIT_MSG" | grep -q "to reconcile workflow history"; then
+          # grep -q at the end of a pipe can be killed by SIGPIPE once it has
+          # seen its match, and under pipefail that failure becomes the
+          # pipeline's (SC2337). A here-string has no pipe to lose.
+          if grep -q "to reconcile workflow history" <<<"$COMMIT_MSG"; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "::notice::Skipping - propagate-workflow merge detected"
           else

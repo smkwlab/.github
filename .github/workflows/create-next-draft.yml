@@ -108,7 +108,9 @@ jobs:
 
           # Never send a student to a branch that is not there. A draft can be
           # skipped or deleted, and then the base they picked is the best one
-          # available.
+          # available. Only a draft can be missing -- the default branch is the
+          # one the event named, so it is excluded from the lookup rather than
+          # assumed to exist.
           if [ "${expected}" != "${DEFAULT_BRANCH}" ] \
              && ! git show-ref --verify --quiet "refs/remotes/origin/${expected}"; then
             echo "::notice::expected base ${expected} does not exist - saying nothing"

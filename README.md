@@ -22,7 +22,7 @@ smkwlab organization の共通設定および Reusable Workflows を管理する
 
 | Workflow | 説明 | 用途 |
 |----------|------|------|
-| `create-next-draft.yml` | PR 作成時に次の draft ブランチを自動作成 | 卒論・ISE レポート |
+| `create-next-draft.yml` | PR 作成時に次の draft ブランチを自動作成し、base が規約と違えば PR にコメント | 卒論・ISE レポート |
 | `sync-next-draft.yml` | draft ブランチへの push（suggestion 受け入れ等）を後続の draft ブランチへ自動 merge | 卒論・ISE レポート |
 | `prevent-draft-merge.yml` | draft ブランチの誤マージを防止 | 卒論・ISE レポート |
 | `auto-final-merge.yml` | final-* タグ push 時に main への提出 PR を作成（マージは教員） | 卒論テンプレート |
@@ -376,6 +376,16 @@ draft ブランチからの PR 作成時に、次の draft ブランチを自動
 - `1st-draft` → `2nd-draft` → `3rd-draft` → ...
 - `abstract-1st` → `abstract-2nd` → ...
 - `0th-draft` → `1st-draft`
+
+**base の検査:**
+
+添削 PR の base が規約（前稿ブランチ。`0th-draft` のみデフォルトブランチ）と違うとき、その PR にコメントで知らせます。GitHub の PR 作成画面は base が既定でデフォルトブランチなので、変えずに作ると `Nth-draft` → `main` になり、前の稿までに添削が済んだ本文まで差分に出ます（#280）。
+
+- 対象は `Nth-draft` の head だけです。`abstract-*` / `gaiyou-*` は作成時点の最新稿から分岐するため正しい base が一定にならず、式で判定すると誤検知になります
+- `sync-next-draft` が conflict 時に作る同期 PR（head `Nth-draft` → base `(N+1)th-draft`）は正当なので対象外です
+- 期待する base ブランチが存在しないときはコメントしません（存在しないブランチへの付け替えを案内しないため）
+- ブロックはしません。`prevent-draft-merge` は添削 PR を設計上すべて fail させるので、base の誤りをそこに混ぜても見分けられません
+- 検査は PR 作成時（`opened`）のみです。開いたあとの base 変更は拾いません
 
 ### sync-next-draft.yml
 

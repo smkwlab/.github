@@ -33,6 +33,100 @@ jobs:
           fetch-depth: 0
           token: ${{ github.token }}
 
+      # The base of a review PR is the previous draft -- the first one,
+      # 0th-draft, has the default branch (PR-REVIEW-GUIDELINES.md in
+      # latex-ecosystem states it). GitHub's PR form defaults the base to the
+      # default branch, so a student who does not change it opens
+      # Nth-draft -> main, and the diff then carries every earlier draft: one
+      # such PR showed 5 files / +938 where the increment was 2 files / +230
+      # (#280). Nothing said anything, because no workflow looked at the base.
+      #
+      # prevent-draft-merge cannot carry this signal: it fails on every review
+      # PR by design and tells the student that red is expected, so a wrong
+      # base fails exactly like a correct one. This comments instead -- the
+      # student fixes it by editing the base, and nothing here is worth
+      # blocking on.
+      #
+      # It runs before the branch is created so that a failed push cannot
+      # swallow the warning.
+      - name: Warn when the review PR targets the wrong base
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -eu
+
+          # Numbered drafts only. abstract-* and gaiyou-* are branched from
+          # whichever draft was current when the student created them, so the
+          # correct base moves with the thesis and no formula holds for them.
+          if [[ ! "${HEAD_REF}" =~ ^([0-9]+)(st|nd|rd|th)-draft$ ]]; then
+            echo "::notice::${HEAD_REF} is not a numbered draft branch - base not checked"
+            exit 0
+          fi
+          num="${BASH_REMATCH[1]}"
+
+          ordinal() {
+            local n="$1" last_two last_one
+            last_two=$((n % 100)); last_one=$((n % 10))
+            if [[ $last_two -ge 11 && $last_two -le 13 ]]; then echo "${n}th"
+            elif [[ $last_one -eq 1 ]]; then echo "${n}st"
+            elif [[ $last_one -eq 2 ]]; then echo "${n}nd"
+            elif [[ $last_one -eq 3 ]]; then echo "${n}rd"
+            else echo "${n}th"; fi
+          }
+
+          # sync-next-draft opens draft-to-draft PRs the other way round
+          # (head Nth-draft -> base (N+1)th-draft) when a sync conflicts.
+          # prevent-draft-merge.yml allows those, and so does this.
+          if [ "${BASE_REF}" = "$(ordinal $((num + 1)))-draft" ]; then
+            echo "::notice::base (${BASE_REF}) is the next draft of ${HEAD_REF} - sync PR"
+            exit 0
+          fi
+
+          if [ "${num}" -eq 0 ]; then
+            expected="${DEFAULT_BRANCH}"
+          else
+            expected="$(ordinal $((num - 1)))-draft"
+          fi
+
+          if [ "${BASE_REF}" = "${expected}" ]; then
+            echo "base (${BASE_REF}) follows the convention"
+            exit 0
+          fi
+
+          # Never send a student to a branch that is not there. A draft can be
+          # skipped or deleted, and then the base they picked is the best one
+          # available.
+          if [ "${expected}" != "${DEFAULT_BRANCH}" ] \
+             && ! git show-ref --verify --quiet "refs/remotes/origin/${expected}"; then
+            echo "::notice::expected base ${expected} does not exist - saying nothing"
+            exit 0
+          fi
+
+          echo "::warning::${HEAD_REF} -> ${BASE_REF}, but the convention is ${expected}"
+
+          # ${var} でなく $var と書くと、UTF-8 ロケールの bash が直後の多バイト
+          # 文字の 1 バイト目を変数名に取り込み、unbound variable で本文が空に
+          # なることがある
+          body=$(cat <<EOF
+          この PR の base（マージ先）は \`${BASE_REF}\` になっていますが、\`${HEAD_REF}\` の添削 PR は **\`${expected}\`** を base にします。
+
+          いまのままだと、前の稿までに添削が済んだ本文も、この PR の差分として出てしまいます。今回書いた部分がどこなのか分からなくなります。
+
+          直し方（PR を作り直す必要はありません）:
+
+          1. この PR の上部にある \`base: ${BASE_REF}\` をクリック
+          2. \`${expected}\` を選ぶ
+
+          これで差分が今回書いた分だけになります。
+          EOF
+          )
+
+          gh pr comment "${PR_NUMBER}" --body "${body}"
+
       - name: Configure Git
         run: |
           git config --global user.name "github-actions[bot]"

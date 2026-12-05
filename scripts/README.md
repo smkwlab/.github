@@ -23,7 +23,7 @@ smkwlab organization 運用補助スクリプト。
 | `claude-qa` | `.github/workflows/claude-qa.yml` | `@claude` 質問応答（回答のみ・修正なし） | org secret `ANTHROPIC_API_KEY` |
 | `latex-build` | `.github/workflows/latex-build.yml` | PR で対象文書一式をビルド、タグでリリース作成 | `--var FILES="..."` の明示指定（既定なし） |
 | `latex-build-modified` | `.github/workflows/latex-build-modified.yml` | push で変更された .tex だけビルド（週報向け） | なし |
-| `create-next-draft` | `.github/workflows/create-next-draft.yml` | draft PR 作成時に次稿ブランチを自動作成 | draft ブランチ運用（無ければ休眠） |
+| `create-next-draft` | `.github/workflows/create-next-draft.yml` | draft PR 作成時に次稿ブランチを自動作成し、base の誤りを通知 | draft ブランチ運用（無ければ休眠） |
 | `prevent-draft-merge` | `.github/workflows/prevent-draft-merge.yml` | draft PR の誤マージ防止 | draft ブランチ運用（無ければ休眠） |
 | `sync-next-draft` | `.github/workflows/sync-next-draft.yml` | 適用済み Suggestion を次稿ブランチへ伝播 | draft ブランチ運用（無ければ休眠） |
 | `notify-ml-on-pr` | `.github/workflows/notify-ml-on-pr.yml` | PR 作成を研究室 ML へメール通知 | org secret `SMTP_*` / `LAB_ML_ADDRESS`（6 種） |

@@ -87,6 +87,15 @@ jobs:
           fi
 
           if [ "${num}" -eq 0 ]; then
+            # The pull_request payload always carries the default branch, so
+            # this guard is not for a case anyone has seen. It is here because
+            # the alternative failure is a comment telling a student to pick a
+            # branch named nothing at all -- worse than saying nothing, and
+            # addressed to someone who cannot tell what went wrong.
+            if [ -z "${DEFAULT_BRANCH}" ]; then
+              echo "::notice::the event carries no default branch name - saying nothing"
+              exit 0
+            fi
             expected="${DEFAULT_BRANCH}"
           else
             expected="$(ordinal $((num - 1)))-draft"

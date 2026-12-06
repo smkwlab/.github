@@ -76,6 +76,10 @@ jobs:
     steps:
       # Validate review_mode and gracefully skip when the provider's key is
       # absent (e.g. fork PRs receive no secrets).
+      # Also skip a draft PR (1st-draft and later) whose base is the default
+      # branch: its base is the previous draft, and smkwlab/rule-review switches
+      # it to the default branch for a minute or two while placing comments
+      # outside the diff. A push in that window would review the whole thesis.
       - name: Check inputs and API key
         id: check
         env:
@@ -83,11 +87,19 @@ jobs:
           REVIEW_MODE: ${{ inputs.review_mode }}
           GEMINI_API_KEY: ${{ secrets.gemini_api_key }}
           ANTHROPIC_API_KEY: ${{ secrets.anthropic_api_key }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           case "$REVIEW_MODE" in
             CODE|ACADEMIC) ;;
             *) echo "::error::invalid review_mode '$REVIEW_MODE' (CODE|ACADEMIC)"; exit 1 ;;
           esac
+          if [[ "$HEAD_REF" =~ ^[1-9][0-9]*(st|nd|rd|th)-draft$ && "$BASE_REF" == "$DEFAULT_BRANCH" ]]; then
+            echo "::notice::$HEAD_REF is based on $DEFAULT_BRANCH, not on the previous draft (rule-review may be switching the base). Skipping AI review."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           case "$MODEL_CODE" in
             *claude*) key="$ANTHROPIC_API_KEY"; name="anthropic_api_key" ;;
             *)        key="$GEMINI_API_KEY";    name="gemini_api_key" ;;

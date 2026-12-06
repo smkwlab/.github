@@ -288,6 +288,7 @@ Actions から `Probe SMTP TLS capability` を手動実行すると、シーク�
 **挙動:**
 - draft PR はスキップ（`github.event.pull_request.draft == false` ガード。`workflow_call` でも caller の `pull_request` イベントを継承するため機能する）
 - fork PR では secret が渡らないため、キー不在を検出して安全にスキップ
+- head が 1st-draft 以降の draft ブランチで、base が既定ブランチ（main）の PR はスキップ。この PR の base は本来一つ前の draft ブランチで、`smkwlab/rule-review` が diff の外の行にコメントを付ける間だけ一時的に main へ変える。その間に学生が push すると論文全体をレビューしてしまうため（smkwlab/rule-review#24）
 
 ### claude-qa.yml
 

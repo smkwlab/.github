@@ -27,6 +27,7 @@ smkwlab organization の共通設定および Reusable Workflows を管理する
 | `prevent-draft-merge.yml` | draft ブランチの誤マージを防止 | 卒論・ISE レポート |
 | `auto-final-merge.yml` | final-* タグ push 時に main への提出 PR を作成（マージは教員） | 卒論テンプレート |
 | `ai-review.yml` | ワンショット LLM（Claude/Gemini）による PR 自動レビュー（CODE / ACADEMIC） | 全テンプレート |
+| `ai-review-federation.yml` | `ai-review.yml` と同じレビューを、API キーなしで workload identity federation 経由の Claude で行う | API キーを置かないリポジトリ |
 | `claude-qa.yml` | `@claude` メンションへのワンショット QA 回答（質問＋diff＋変更 `.tex` 全文＋会話履歴 → Messages API 1回、エージェントなし） | 全テンプレート |
 | `notify-ml-on-pr.yml` | PR 作成時にメーリングリストへ通知 | 卒論・ISE レポート |
 
@@ -289,6 +290,57 @@ Actions から `Probe SMTP TLS capability` を手動実行すると、シーク�
 - draft PR はスキップ（`github.event.pull_request.draft == false` ガード。`workflow_call` でも caller の `pull_request` イベントを継承するため機能する）
 - fork PR では secret が渡らないため、キー不在を検出して安全にスキップ
 - head が 1st-draft 以降の draft ブランチで、base が既定ブランチ（main）の PR はスキップ。この PR の base は本来一つ前の draft ブランチで、`smkwlab/rule-review` が diff の外の行にコメントを付ける間だけ一時的に main へ変える。その間に学生が push すると論文全体をレビューしてしまうため（smkwlab/rule-review#24）
+
+### ai-review-federation.yml
+
+`ai-review.yml` と同じレビューを、API キーを置かずに行います。ジョブの GitHub OIDC トークンを短命の Anthropic アクセストークンに交換します（smkwlab/ai-academic-paper-reviewer#136）。Claude のモデルだけに使えます。
+
+**`ai-review.yml` の入力にしなかった理由（#291）:** このジョブは `id-token: write` を要求します。再利用 workflow のジョブが caller の許していない権限を要求すると、run はジョブの起動前に失敗します（`startup_failure`）。ジョブが `if` で飛ばされる場合も同じです。学生リポジトリの caller は `contents: read` / `pull-requests: write` しか許していないので、`ai-review.yml` に足すと、すべての AI レビューが起動しなくなります（一時ブランチで実際に確かめた）。
+
+**入力パラメータ:** `ai-review.yml` の入力（`model_code` は Claude のみ）に、次を加えます。
+
+| パラメータ | 必須 | デフォルト | 説明 |
+|-----------|:----:|-----------|------|
+| `federation_rule_id` | Yes | - | workload identity federation の rule（`fdrl_...`） |
+| `organization_id` | Yes | - | Anthropic の organization ID |
+| `service_account_id` | No | `""` | rule が発行する service account（`svac_...`） |
+| `workspace_id` | No | `""` | トークンの workspace（`wrkspc_...`）。rule が複数の workspace にまたがるときは必須 |
+
+どれも秘密ではないので、caller は `vars.*` から渡せます。シークレットは要りません。
+
+**必要な権限:** caller 側のジョブに `contents: read` / `pull-requests: write` / `id-token: write`。
+
+**Console 側:** rule の条件が、そのリポジトリの `pull_request` イベントのトークンを受け付ける必要があります。このトークンの `ref` は `refs/pull/<N>/merge` で、base ブランチではありません。
+
+**挙動:** draft PR、依存ボット、draft ブランチで base が既定ブランチの PR は、`ai-review.yml` と同じくスキップします。federation の rule がないことや、Claude 以外のモデルを指定したことは、スキップではなく設定の誤りとして失敗させます。ジョブ ID は `review` なので、check 名は `ai-review.yml` と同じ `review / review` です。
+
+**caller 例:**
+
+```yaml
+name: AI Code Review
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+
+concurrency:
+  group: ai-code-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    uses: smkwlab/.github/.github/workflows/ai-review-federation.yml@v1
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    with:
+      federation_rule_id: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+      organization_id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+      service_account_id: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+      workspace_id: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+      model_code: claude-sonnet-4-6
+      review_mode: CODE
+```
 
 ### claude-qa.yml
 

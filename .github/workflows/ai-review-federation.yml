@@ -1,0 +1,140 @@
+# Reusable AI Review Workflow — Claude through workload identity federation
+#
+# The same one-shot review as ai-review.yml, for a caller that keeps no
+# Anthropic API key: the job trades its GitHub OIDC token for a short-lived
+# Anthropic access token (smkwlab/ai-academic-paper-reviewer#136). Claude only.
+#
+# Why a separate file rather than an input of ai-review.yml (#291): the job has
+# to ask for `id-token: write`, and a called job that asks for a permission its
+# caller does not grant makes the whole run fail before it starts -- even when
+# the job's `if` would skip it. Every student repository's caller grants only
+# contents: read / pull-requests: write, so adding it to ai-review.yml would
+# stop the AI review everywhere.
+#
+# Keep the guards below in step with ai-review.yml.
+#
+# The caller grants contents: read, pull-requests: write and id-token: write,
+# and passes the IDs of a federation rule whose conditions accept this
+# repository's pull_request token (its ref is refs/pull/<N>/merge). None of the
+# IDs is a secret, so `vars.*` works.
+
+name: AI Review via Workload Identity Federation (Reusable)
+
+on:
+  workflow_call:
+    inputs:
+      federation_rule_id:
+        description: "Workload identity federation rule (fdrl_...)"
+        type: string
+        required: true
+      organization_id:
+        description: "Anthropic organization ID"
+        type: string
+        required: true
+      service_account_id:
+        description: "Service account the rule mints for (svac_...); optional"
+        type: string
+        required: false
+        default: ""
+      workspace_id:
+        description: "Workspace to scope the token to (wrkspc_...); optional, needed when the rule covers several"
+        type: string
+        required: false
+        default: ""
+      model_code:
+        description: "Claude model, e.g. claude-sonnet-4-6"
+        type: string
+        required: false
+        default: "claude-sonnet-4-6"
+      review_mode:
+        description: "CODE (inline; bugs/logic) or ACADEMIC (paper review)"
+        type: string
+        required: false
+        default: "CODE"
+      single_comment:
+        description: "Post one summary comment instead of inline (recommended for ACADEMIC)"
+        type: boolean
+        required: false
+        default: false
+      language:
+        description: "Review language (e.g. Japanese)"
+        type: string
+        required: false
+        default: "Japanese"
+      exclude_paths:
+        description: "Comma-separated path globs to exclude (e.g. *.bib,*.sty,*.cls)"
+        type: string
+        required: false
+        default: ""
+      timeout_minutes:
+        description: "Job timeout (minutes)"
+        type: number
+        required: false
+        default: 10
+
+jobs:
+  # The job id stays `review`, so the check is named `review / review` as with
+  # ai-review.yml and a required status check needs no change on migration.
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout_minutes }}
+    # Same guard as ai-review.yml: draft PRs and dependency bots are skipped.
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.actor != 'dependabot[bot]' &&
+      github.actor != 'renovate[bot]'
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    steps:
+      # Same checks as ai-review.yml, except that a missing federation rule or a
+      # non-Claude model is a configuration error rather than a reason to skip:
+      # with no key to be absent, nothing here is expected to be missing.
+      - name: Check inputs
+        id: check
+        env:
+          FEDERATION_RULE_ID: ${{ inputs.federation_rule_id }}
+          ORGANIZATION_ID: ${{ inputs.organization_id }}
+          MODEL_CODE: ${{ inputs.model_code }}
+          REVIEW_MODE: ${{ inputs.review_mode }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # `required: true` only catches an input the caller leaves out. An unset
+          # `vars.*` arrives as an empty string, and the action would then fall
+          # back to the API key path, find no key and skip with success.
+          if [ -z "${FEDERATION_RULE_ID// }" ] || [ -z "${ORGANIZATION_ID// }" ]; then
+            echo "::error::federation_rule_id and organization_id must not be empty (is the caller's vars.* set?)"
+            exit 1
+          fi
+          case "$REVIEW_MODE" in
+            CODE|ACADEMIC) ;;
+            *) echo "::error::invalid review_mode '$REVIEW_MODE' (CODE|ACADEMIC)"; exit 1 ;;
+          esac
+          case "$MODEL_CODE" in
+            *claude*) ;;
+            *) echo "::error::model_code '$MODEL_CODE' is not a Claude model; federation reaches the Anthropic API only"; exit 1 ;;
+          esac
+          if [[ "$HEAD_REF" =~ ^[1-9][0-9]*(st|nd|rd|th)-draft$ && "$BASE_REF" == "$DEFAULT_BRANCH" ]]; then
+            echo "::notice::$HEAD_REF is based on $DEFAULT_BRANCH, not on the previous draft (rule-review may be switching the base). Skipping AI review."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: AI Review
+        if: steps.check.outputs.skip != 'true'
+        uses: smkwlab/ai-academic-paper-reviewer@v1.74
+        with:
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ inputs.federation_rule_id }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ inputs.organization_id }}
+          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ inputs.service_account_id }}
+          ANTHROPIC_WORKSPACE_ID: ${{ inputs.workspace_id }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODEL_CODE: ${{ inputs.model_code }}
+          REVIEW_MODE: ${{ inputs.review_mode }}
+          LANGUAGE: ${{ inputs.language }}
+          EXCLUDE_PATHS: ${{ inputs.exclude_paths }}
+          USE_SINGLE_COMMENT_REVIEW: ${{ inputs.single_comment }}

@@ -46,8 +46,9 @@ jobs:
       # says so (#289). A comment asking the student to fix it reached the
       # students who make this mistake least: they repeat it draft after
       # draft, and until the base was fixed the AI review skipped the PR and
-      # rule-review reviewed the whole thesis. Any other wrong base may be a
-      # choice (a skipped draft, say), so it still only gets the comment.
+      # rule-review reviewed the whole thesis. A base on an older draft is
+      # left alone: it is how a student skips a draft that was never
+      # reviewed. Any other wrong base still only gets the comment.
       #
       # Only on opened: rule-review switches the base to the default branch
       # for a minute or two while it places comments, and a run on a base
@@ -114,6 +115,17 @@ jobs:
 
           if [ "${BASE_REF}" = "${expected}" ]; then
             echo "base (${BASE_REF}) follows the convention"
+            exit 0
+          fi
+
+          # An older draft is a choice, not a slip: when a draft's PR was
+          # closed without a review, the next one is opened against the last
+          # reviewed draft so that the diff covers everything since then. A
+          # comment telling that student to pick the previous draft would make
+          # the diff wrong.
+          if [[ "${BASE_REF}" =~ ^([0-9]+)(st|nd|rd|th)-draft$ ]] \
+             && [ "${BASH_REMATCH[1]}" -lt "$((num - 1))" ]; then
+            echo "::notice::base (${BASE_REF}) is an older draft than ${expected} - taken as deliberate"
             exit 0
           fi
 

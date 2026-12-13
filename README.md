@@ -22,7 +22,7 @@ smkwlab organization の共通設定および Reusable Workflows を管理する
 
 | Workflow | 説明 | 用途 |
 |----------|------|------|
-| `create-next-draft.yml` | PR 作成時に次の draft ブランチを自動作成し、base が規約と違えば PR にコメント | 卒論・ISE レポート |
+| `create-next-draft.yml` | PR 作成時に次の draft ブランチを自動作成し、base がデフォルトブランチなら前稿へ付け替え、ほかの誤りは PR にコメント | 卒論・ISE レポート |
 | `sync-next-draft.yml` | draft ブランチへの push（suggestion 受け入れ等）を後続の draft ブランチへ自動 merge | 卒論・ISE レポート |
 | `prevent-draft-merge.yml` | draft ブランチの誤マージを防止 | 卒論・ISE レポート |
 | `auto-final-merge.yml` | final-* タグ push 時に main への提出 PR を作成（マージは教員） | 卒論テンプレート |
@@ -380,13 +380,17 @@ draft ブランチからの PR 作成時に、次の draft ブランチを自動
 
 **base の検査:**
 
-添削 PR の base が規約（前稿ブランチ。`0th-draft` のみデフォルトブランチ）と違うとき、その PR にコメントで知らせます。GitHub の PR 作成画面は base が既定でデフォルトブランチなので、変えずに作ると `Nth-draft` → `main` になり、前の稿までに添削が済んだ本文まで差分に出ます（#280）。
+添削 PR の base が規約（前稿ブランチ。`0th-draft` のみデフォルトブランチ）と違うときの扱いです。GitHub の PR 作成画面は base が既定でデフォルトブランチなので、変えずに作ると `Nth-draft` → `main` になり、前の稿までに添削が済んだ本文まで差分に出ます（#280）。
+
+- base がデフォルトブランチなら、前稿ブランチに付け替えて、そのことを PR にコメントします（#289）。この間違いをする学生ほどコメントを読まず、直すまでのあいだ AI レビューはスキップされ、rule-review は論文全体を添削していました
+- base が前稿より古い稿（2 つ前の稿など）なら、何もしません。添削されないまま閉じた稿を飛ばし、最後に添削を受けた稿からの差分を見せるための、意図した選択だからです
+- それ以外の誤りは、付け替えずに直し方をコメントします。付け替えに失敗したときも同じコメントにします
 
 - 対象は `Nth-draft` の head だけです。`abstract-*` / `gaiyou-*` は作成時点の最新稿から分岐するため正しい base が一定にならず、式で判定すると誤検知になります
 - `sync-next-draft` が conflict 時に作る同期 PR（head `Nth-draft` → base `(N+1)th-draft`）は正当なので対象外です
 - 期待する base ブランチが存在しないときはコメントしません（存在しないブランチへの付け替えを案内しないため）
 - ブロックはしません。`prevent-draft-merge` は添削 PR を設計上すべて fail させるので、base の誤りをそこに混ぜても見分けられません
-- 検査は PR 作成時（`opened`）のみです。開いたあとの base 変更は拾いません
+- 検査は PR 作成時（`opened`）のみです。開いたあとの base 変更は拾いません。rule-review は差分外にコメントを置くあいだ base を一時的にデフォルトブランチへ切り替えるので、base 変更で起動すると、その切り替えを途中で戻してしまいます
 
 ### sync-next-draft.yml
 

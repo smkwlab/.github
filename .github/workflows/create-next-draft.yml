@@ -41,15 +41,27 @@ jobs:
       # such PR showed 5 files / +938 where the increment was 2 files / +230
       # (#280). Nothing said anything, because no workflow looked at the base.
       #
+      # When the base is the default branch -- the form's default, and nearly
+      # every case seen -- the right base is known, so this switches it and
+      # says so (#289). A comment asking the student to fix it reached the
+      # students who make this mistake least: they repeat it draft after
+      # draft, and until the base was fixed the AI review skipped the PR and
+      # rule-review reviewed the whole thesis. A base on an older draft is
+      # left alone: it is how a student skips a draft that was never
+      # reviewed. Any other wrong base still only gets the comment.
+      #
+      # Only on opened: rule-review switches the base to the default branch
+      # for a minute or two while it places comments, and a run on a base
+      # change would undo that mid-way.
+      #
       # prevent-draft-merge cannot carry this signal: it fails on every review
       # PR by design and tells the student that red is expected, so a wrong
-      # base fails exactly like a correct one. This comments instead -- the
-      # student fixes it by editing the base, and nothing here is worth
-      # blocking on.
+      # base fails exactly like a correct one. Nothing here is worth blocking
+      # on.
       #
       # It runs before the branch is created so that a failed push cannot
       # swallow the warning.
-      - name: Warn when the review PR targets the wrong base
+      - name: Fix or warn when the review PR targets the wrong base
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -106,6 +118,17 @@ jobs:
             exit 0
           fi
 
+          # An older draft is a choice, not a slip: when a draft's PR was
+          # closed without a review, the next one is opened against the last
+          # reviewed draft so that the diff covers everything since then. A
+          # comment telling that student to pick the previous draft would make
+          # the diff wrong.
+          if [[ "${BASE_REF}" =~ ^([0-9]+)(st|nd|rd|th)-draft$ ]] \
+             && [ "${BASH_REMATCH[1]}" -lt "$((num - 1))" ]; then
+            echo "::notice::base (${BASE_REF}) is an older draft than ${expected} - taken as deliberate"
+            exit 0
+          fi
+
           # Never send a student to a branch that is not there. A draft can be
           # skipped or deleted, and then the base they picked is the best one
           # available. Only a draft can be missing -- the default branch is the
@@ -122,6 +145,24 @@ jobs:
           # ${var} でなく $var と書くと、UTF-8 ロケールの bash が直後の多バイト
           # 文字の 1 バイト目を変数名に取り込み、unbound variable で本文が空に
           # なることがある
+          if [ "${BASE_REF}" = "${DEFAULT_BRANCH}" ] && [ "${expected}" != "${DEFAULT_BRANCH}" ]; then
+            # REST, not gh pr edit: gh pr edit reads fields (projects and the
+            # like) that this token may not be allowed to see.
+            if gh api -X PATCH "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" \
+                 -f base="${expected}" --silent; then
+              echo "::notice::switched the base from ${BASE_REF} to ${expected}"
+              body=$(cat <<EOF
+          この PR の base（マージ先）が \`${BASE_REF}\` になっていたので、**\`${expected}\`** に変えました。\`${HEAD_REF}\` の添削 PR は、前の稿の \`${expected}\` を base にします。
+
+          これで差分は今回書いた分だけになります。このままで大丈夫です。
+          EOF
+              )
+              gh pr comment "${PR_NUMBER}" --body "${body}"
+              exit 0
+            fi
+            echo "::warning::could not switch the base to ${expected} - asking the student instead"
+          fi
+
           body=$(cat <<EOF
           この PR の base（マージ先）は \`${BASE_REF}\` になっていますが、\`${HEAD_REF}\` の添削 PR は **\`${expected}\`** を base にします。
 

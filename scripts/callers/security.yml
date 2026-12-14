@@ -26,6 +26,11 @@ on:
 jobs:
   security:
     uses: smkwlab/.github/.github/workflows/security.yml@__REF__
+    # Grants exactly what the reusable workflow declares. A caller that
+    # grants less is rejected when the run starts.
+    permissions:
+      contents: read
+      actions: read
     with:
       run-dependency-audit: __RUN_DEPENDENCY_AUDIT__
     secrets: inherit

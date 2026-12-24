@@ -126,7 +126,7 @@ jobs:
 
       - name: AI Review
         if: steps.check.outputs.skip != 'true'
-        uses: smkwlab/ai-academic-paper-reviewer@v1.79
+        uses: smkwlab/ai-academic-paper-reviewer@v1.80
         with:
           ANTHROPIC_FEDERATION_RULE_ID: ${{ inputs.federation_rule_id }}
           ANTHROPIC_ORGANIZATION_ID: ${{ inputs.organization_id }}
